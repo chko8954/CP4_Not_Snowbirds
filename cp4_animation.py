@@ -3,6 +3,8 @@ import matplotlib.pyplot as plt
 from matplotlib import patches
 import matplotlib.colors
 import numpy as np
+import math
+from scipy.integrate import solve_ivp
 
 '''
 Use built-in matplotlib animation tool.
@@ -15,6 +17,50 @@ PEND_BOB_RADIUS = 0.05
 CART_MASS = 1.0
 PEND_MASS = 0.5
 COEF_FRICTION = 0.01
+M = 1 # mass in kg
+m = 0.5 # mass in kg
+L = 0.4 # length to pendulum center of mass in meters
+g = 9.81 # gravity
+b = 0.01 # cart friction in Ns/m
+
+def cart_pendulum(t, y):
+    x, x_dot, theta, theta_dot = y
+    F = 0.0
+
+    sint = np.sin(theta)
+    cost = np.cos(theta)
+
+    numerator = F - b * x_dot - m * L * (theta_dot**2) * sint - m * g * sint * cost
+    denom = M + m * (sint**2)
+
+    x_double_dot = numerator / denom
+    theta_double_dot = (g* sint - x_double_dot * cost) / L
+
+    return [x_dot, x_double_dot, theta_dot, theta_double_dot]
+
+def question_1_b():
+    y0 = [0, 0, math.radians(-5), 0]
+    span = (0, 5)
+    eval = np.linspace(span[0], span[1], 500)
+    solved = solve_ivp(cart_pendulum, span, y0, t_eval=eval, method='RK45')
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
+    print(solved.y)
+
+    ax1.plot(solved.t, solved.y[0], label='Cart Position x (m)')
+    ax1.set_ylabel('Position (m)')
+    ax1.legend()
+    ax1.grid(True)
+
+    ax2.plot(solved.t, solved.y[2], color='orange', label='Pendulum Angle θ (rad)')
+    ax2.set_ylabel('Angle (rad)')
+    ax2.set_xlabel('Time (s)')
+    ax2.legend()
+    ax2.grid(True)
+
+    plt.tight_layout()
+    plt.show()
+
 
 class Cart:
     def __init__(self, x, width=CART_WIDTH, height=CART_HEIGHT, wheel_radius=WHEEL_RADIUS):
@@ -109,17 +155,29 @@ def pendulum_pos(cart_x, theta, length, rev_jnt_y):
 
     return pend_x, pend_y
 
-def update_frame(frame, angles, cart_pos, time, pend, cart, rev_jnt_y,
-                 theta_line, cart_line, time_label):
+def update_frame(frame, angles, cart_pos, ax1, time, pend, cart, rev_jnt_y,
+                 theta_line, cart_line, ground_line, time_label):
+
     theta = angles[frame]
     cart_x = cart_pos[frame]
     cart.set_x(cart_x)
     pend_artists = pend.set_pose(cart_x, rev_jnt_y, theta)
     
+    '''
+    Updating to focus on moving cart.
+    '''
+    view_width = 2.0  # Width of the view window
+    ax1.set_xlim(cart_x - view_width/2, cart_x + view_width/2)
+    ax1.set_ylim(-0.2, 1.0)    
 
+
+    ground_line.set_data(
+    [cart_x - view_width / 2, cart_x + view_width / 2],
+    [0, 0],
+)
     cart_line.set_data(time[:frame + 1], cart_pos[:frame + 1])
     theta_line.set_data(time[:frame + 1], np.rad2deg(angles[:frame + 1]))
-    return (*pend_artists, cart.body, *cart.wheels, theta_line, cart_line, time_label)
+    return (*pend_artists, cart.body, *cart.wheels, theta_line, cart_line, ground_line, time_label)
 
 def cart_anim(angles, cart_pos):
 
@@ -133,7 +191,7 @@ def cart_anim(angles, cart_pos):
     pend = Pendulum(rev_jnt_x,rev_jnt_y,theta)
 
     #Arbitrary initial conditions for x, theta plot
-    time = np.linspace(0, 5, 300)
+    time = np.linspace(0, 5, 500)
     cart_x_step = cart_pos[0]
     cart_x_values = np.full_like(time, cart_x_step) # Replace with cart state history
     theta_values = np.full_like(time, theta)
@@ -175,23 +233,32 @@ def cart_anim(angles, cart_pos):
     theta_line, = ax2_right.plot([], [], color="tab:red", label="Pendulum theta")
     time_label = ax2.text(0.02, 0.9, "", transform=ax2.transAxes)
 
-    ax1.set_xlim(-1.5, 1.5)
-    ax1.set_ylim(-0.15, 1.0)
+    ground_line, = ax1.plot(
+        [],
+        [],
+        color="black",
+        )
+
     ax1.set_aspect("equal")
 
     ani = animation.FuncAnimation(
         fig,
         update_frame,
         frames=range(len(angles)),
-        fargs=(angles, cart_pos, time, pend, cart, rev_jnt_y,
-            theta_line, cart_line, time_label),
+        fargs=(angles, cart_pos, ax1, time, pend, cart, rev_jnt_y,
+            theta_line, cart_line, ground_line, time_label),
         interval=30,
-        blit=True,
+        blit=False,
         )
     plt.show()
 
 
 def main():
+
+    y0 = [0, 0, math.radians(-5), 0]
+    span = (0, 10)
+    eval = np.linspace(span[0], span[1], 500)
+    solved = solve_ivp(cart_pendulum, span, y0, t_eval=eval, method='RK45')
 
     '''
     Replace test case with data.
@@ -205,7 +272,7 @@ def main():
     cart_test_set = np.concatenate((forward_cart, backward_cart))
 
 
-    cart_anim(theta_test_set,cart_test_set)
+    cart_anim(solved.y[0],solved.y[2])
 
 if __name__ == '__main__':
     main()
@@ -274,3 +341,8 @@ if __name__ == '__main__':
     # ax1.add_patch(joint_shape)
     # ax1.add_patch(pend)
     # ax1.add_patch(round_rect)
+
+    # ax1.set_xlim(lims_cart_x[0], lims_cart_x[1])
+    # ax1.set_ylim(-0.2, 1.0)
+    # ax1.plot([-1.5,1.5],[0,0], color='black')
+
