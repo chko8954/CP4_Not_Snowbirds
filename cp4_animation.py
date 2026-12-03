@@ -5,6 +5,7 @@ import matplotlib.colors
 import numpy as np
 import math
 from scipy.integrate import solve_ivp
+from scipy.linalg import solve_continuous_are
 
 '''
 Use built-in matplotlib animation tool.
@@ -23,14 +24,14 @@ L = 0.4 # length to pendulum center of mass in meters
 g = 9.81 # gravity
 b = 0.01 # cart friction in Ns/m
 
-def cart_pendulum(t, y):
+def cart_pendulum(t, y, controller=None):
     x, x_dot, theta, theta_dot = y
-    F = 0.0
+    F = 0.0 if controller is None else controller(t, y)
 
     sint = np.sin(theta)
     cost = np.cos(theta)
 
-    numerator = F - b * x_dot - m * L * (theta_dot**2) * sint - m * g * sint * cost
+    numerator = F - b * x_dot + m * L * (theta_dot**2) * sint - m * g * sint * cost
     denom = M + m * (sint**2)
 
     x_double_dot = numerator / denom
@@ -39,27 +40,56 @@ def cart_pendulum(t, y):
     return [x_dot, x_double_dot, theta_dot, theta_double_dot]
 
 def question_1_b():
-    y0 = [0, 0, math.radians(-5), 0]
+    y0 = [0, 0, math.radians(5), 0]
     span = (0, 5)
     eval = np.linspace(span[0], span[1], 500)
     solved = solve_ivp(cart_pendulum, span, y0, t_eval=eval, method='RK45')
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
-    print(solved.y)
-
     ax1.plot(solved.t, solved.y[0], label='Cart Position x (m)')
-    ax1.set_ylabel('Position (m)')
-    ax1.legend()
-    ax1.grid(True)
-
+    ax1.set_ylabel('Position (m)'); ax1.legend(); ax1.grid(True)
     ax2.plot(solved.t, solved.y[2], color='orange', label='Pendulum Angle θ (rad)')
-    ax2.set_ylabel('Angle (rad)')
-    ax2.set_xlabel('Time (s)')
-    ax2.legend()
-    ax2.grid(True)
-
+    ax2.set_ylabel('Angle (rad)'); ax2.set_xlabel('Time (s)'); ax2.legend(); ax2.grid(True)
     plt.tight_layout()
     plt.show()
+
+def lin_state_space():
+    A = np.array([[0, 1, 0, 0],
+                  [0, -b/M, -m*g/M, 0],
+                  [0, 0, 0, 1],
+                  [0, b/(M*L), (M+m)*g/(M*L), 0]])
+    B = np.array([[0], [1/M], [0], [-1/ (M*L)]])
+    return A, B
+
+def lqr_design(Q=None, R=None):
+    A, B = lin_state_space()
+    if Q is None:
+        Q = np.diag([1.0, 1.0, 100.0, 10.0])
+    if R is None:
+        R = np.array([[0.1]])
+    P = solve_continuous_are(A, B, Q, R)
+    K = np.linalg.inv(R) @ B.T @ P
+    return K
+
+def lqr_controller(t, y):
+    k = lqr_design()
+    return -(k @ np.asarray(y)).item()
+
+def question_2(intial_angle):
+    y0 = [0, 0, math.radians(intial_angle), 0]
+    teval = np.linspace(0, 5.0, 500)
+    sols = solve_ivp(cart_pendulum, (0, 5.0), y0, t_eval=teval, method='RK45', args=(lqr_controller,))
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6), sharex=True)
+    ax1.plot(sols.t, sols.y[0], label='Cart Position x (m)')
+    ax1.set_ylabel('Position (m)'); ax1.legend(); ax1.grid(True)
+    ax2.plot(sols.t, sols.y[2], color='orange', label='Pendulum Angle θ (rad)')
+    ax2.set_ylabel('Angle (rad)'); ax2.set_xlabel('Time (s)'); ax2.legend(); ax2.grid(True)
+    plt.tight_layout()
+    plt.show()
+
+    # s = sols[0]
+    cart_anim(sols.y[2], sols.y[0])
 
 
 class Cart:
@@ -240,23 +270,24 @@ def cart_anim(angles, cart_pos):
         )
 
     ax1.set_aspect("equal")
-
+    step = 3
+    dt = time[1] - time[0]
     ani = animation.FuncAnimation(
         fig,
         update_frame,
-        frames=range(len(angles)),
+        frames=range(0, len(angles), step),
         fargs=(angles, cart_pos, ax1, time, pend, cart, rev_jnt_y,
             theta_line, cart_line, ground_line, time_label),
-        interval=30,
-        blit=False,
+        interval=3000 * dt * step,
+        blit=False
         )
     plt.show()
 
 
 def main():
 
-    y0 = [0, 0, math.radians(-5), 0]
-    span = (0, 10)
+    y0 = [0, 0, math.radians(5), 0]
+    span = (0, 5)
     eval = np.linspace(span[0], span[1], 500)
     solved = solve_ivp(cart_pendulum, span, y0, t_eval=eval, method='RK45')
 
@@ -272,10 +303,10 @@ def main():
     cart_test_set = np.concatenate((forward_cart, backward_cart))
 
 
-    cart_anim(solved.y[0],solved.y[2])
+    cart_anim(solved.y[2],solved.y[0])
 
 if __name__ == '__main__':
-    main()
+    question_2(5)
 
 
 
@@ -345,4 +376,3 @@ if __name__ == '__main__':
     # ax1.set_xlim(lims_cart_x[0], lims_cart_x[1])
     # ax1.set_ylim(-0.2, 1.0)
     # ax1.plot([-1.5,1.5],[0,0], color='black')
-
