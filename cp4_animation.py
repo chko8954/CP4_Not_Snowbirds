@@ -91,6 +91,25 @@ def question_2(intial_angle):
     # s = sols[0]
     cart_anim(sols.y[2], sols.y[0])
 
+def lqr_step_controller(t, y):
+    #From u = -Kx, to y = Cx +Du for step controller,
+    #new u = -Kx+K_r r
+    #Find K_r from K_r = -1/(C(A-BK)^-1 B)
+    #and apply to solv_ivp with step input r = 1.0
+    #and C = [1, 0, 0, 0] to track cart position
+    k = lqr_design()
+    r = 1.0  # Step input
+    A, B = lin_state_space()
+    C = np.array([[1, 0, 0, 0]])
+    K_r = -1 / (C @ np.linalg.inv(A - B @ k) @ B)
+    return -(k @ np.asarray(y)).item() + (K_r * r).item()
+
+def question_3(initial_angle):
+    y0 = [0, 0, math.radians(initial_angle), 0]
+    span = (0, 5)
+    eval = np.linspace(span[0], span[1], 500)
+    solved = solve_ivp(cart_pendulum, span, y0, t_eval=eval, method='RK45', args=(lqr_step_controller,))
+    cart_anim(solved.y[2],solved.y[0])
 
 class Cart:
     def __init__(self, x, width=CART_WIDTH, height=CART_HEIGHT, wheel_radius=WHEEL_RADIUS):
@@ -307,6 +326,7 @@ def main():
 
 if __name__ == '__main__':
     question_2(5)
+    question_3(5)
 
 
 
